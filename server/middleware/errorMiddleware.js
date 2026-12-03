@@ -1,10 +1,16 @@
-const errorMiddleware = (err,req,res,next) => {
-    const statuscode = err.statusCode || 500;
-    res.status(statuscode).json({
-        success:false,
+const errorMiddleware = (err, req, res, next) => {
+
+    const statusCode = err.statusCode || 500;
+
+    res.status(statusCode).json({
+        success: false,
         message: err.message || "Internal Server Error",
         errors: err.errors || [],
-    })
-}
+        stack: process.env.NODE_ENV === "development"
+            ? err.stack
+            : undefined
+    });
 
-export defaut errorMiddleware
+};
+
+export default errorMiddleware;
