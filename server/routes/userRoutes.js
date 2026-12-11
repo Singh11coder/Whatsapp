@@ -1,8 +1,21 @@
-import express from "express";
-const app = express.Router();
 
-router.post("/create",);
-router.get("/get-all",);
-router.get("/get/:id");
-router.patch("/update/:id",);
-router.delete("/delete/:id",)
+import express from "express";
+
+import {
+  getMyProfile,
+  searchUser,
+  getAnotherUserProfile,
+  updateUser,
+  deleteUser
+} from "../controllers/user.controller.js";
+
+const router = express.Router();
+
+
+router.get("/me", getMyProfile);
+router.get("/search", searchUser);
+router.get("/:userId", getAnotherUserProfile);
+router.patch("/me", updateUser);
+router.delete("/me", deleteUser);
+
+export default router;
