@@ -229,60 +229,164 @@ export const createGroupConversation = async(req,res) => {
 
 }
 
-export const getAllConversation = async(req,res) => {
-     const userId = req.user._id;
-     
-     if(!mongoose.Types.ObjectId.isValid(userId)){
-        throw new ApiError(400,"User Id is not valid");
-     }
+export const getAllConversations = asyncHandler(async (req, res) => {
 
-     const memberShips = await ConversationMember.find({
-        _id:userId
-     }).select("conversationId");
+  // STEP 1: Get authenticated user ID
 
-     const conversationIds = memberShips.map((member) => {
-           return member.conversationId;
-     })
+  const userId = req.user._id;
 
-     if(conversationIds.length === 0){
-        return res.status(200).json({
-            success:true,
-            conversation:[]
-        })
-     }
 
-     const totalConversation = await Conversation.countDocuments({
-        _id:{$in: conversationIds}
-     });
-      
-     const conversations = await Conversation.find({
-        _id:{$in:conversationIds}
-     })
-     .sort({
-        lastMessageAt:-1,
-        _id:-1
-     })
-     .skip(skip)
-     .limit(limit)
-     .populate({
-         path:"lastMessage",
-         select:"content senderId type createdAt",
-         populate:{
-            path:"senderId",
-            select:"name avatar"
-         }
-     })
-     .populate("createdBy","name avatar")
-     .lean();
+  // STEP 2: Handle pagination
 
-     //fetch members of conversation
-     
+  const page = Number(req.query.page) || 1;
+  const limit = Number(req.query.limit) || 20;
 
-     
-}
+  if (
+    !Number.isInteger(page) ||
+    !Number.isInteger(limit) ||
+    page < 1 ||
+    limit < 1 ||
+    limit > 50
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid pagination parameters"
+    });
+  }
+
+  const skip = (page - 1) * limit;
+
+
+  // STEP 3: Find conversations where user is a member
+
+  const userMemberships = await ConversationMember.find({
+    userId
+  }).select("conversationId");
+
+  const conversationIds = userMemberships.map(
+    membership => membership.conversationId
+  );
+
+
+  // STEP 4: Handle empty conversation list
+
+  if (conversationIds.length === 0) {
+    return res.status(200).json({
+      success: true,
+      count: 0,
+      totalPages: 0,
+      currentPage: page,
+      conversations: []
+    });
+  }
+
+
+  // STEP 5: Get total conversation count
+
+  const totalConversations = await Conversation.countDocuments({
+    _id: { $in: conversationIds }
+  });
+
+
+  // STEP 6: Fetch paginated conversations
+
+  const conversations = await Conversation.find({
+    _id: { $in: conversationIds }
+  })
+    .sort({
+      lastMessageAt: -1,
+      _id: -1
+    })
+    .skip(skip)
+    .limit(limit)
+    .populate({
+      path: "lastMessage",
+      select: "content senderId type createdAt",
+      populate: {
+        path: "senderId",
+        select: "name avatar"
+      }
+    })
+    .populate("createdBy", "name avatar")
+    .lean();
+
+
+  // STEP 7: Fetch members of these conversations
+
+  const members = await ConversationMember.find({
+    conversationId: {
+      $in: conversations.map(conversation => conversation._id)
+    }
+  })
+    .populate("userId", "name avatar")
+    .lean();
+
+
+  // STEP 8: Group members by conversation ID
+
+  const membersMap = {};
+
+  for (const member of members) {
+
+    const conversationId = member.conversationId.toString();
+
+    if (!membersMap[conversationId]) {
+      membersMap[conversationId] = [];
+    }
+
+    membersMap[conversationId].push({
+      user: member.userId,
+      role: member.role,
+      joinedAt: member.joinedAt
+    });
+
+  }
+
+
+  // STEP 9: Attach members to their conversations
+
+  const result = conversations.map(conversation => ({
+    ...conversation,
+    members: membersMap[conversation._id.toString()] || []
+  }));
+
+
+  // STEP 10: Return response
+
+  return res.status(200).json({
+    success: true,
+    count: result.length,
+    totalConversations,
+    totalPages: Math.ceil(totalConversations / limit),
+    currentPage: page,
+    conversations: result
+  });
+
+});
+
 
 export const getConversationById = async(req,res) => {
+    const userId = req.user._id;
+    const {conversationId } = req.body;
 
+    if(!mongoose.Types.ObjectId.isValid(conversationId)){
+       throw new ApiError(400,"Conversation Id is not valid");
+    }
+
+    const conversation = Conversation.find({conversationId});
+    if(!conversation){
+       throw new ApiError(400,"Conversation not found");
+    }
+
+    const members = ConversationMember.find({
+       conversationId
+    })
+
+    if(!members.includes(userId)){
+       throw new ApiError(400,"You are not a part of this conversation");
+    }
+
+    
 }
 
 export const updateConversation = async(req,res) => {
